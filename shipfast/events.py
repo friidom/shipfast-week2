@@ -80,4 +80,42 @@ def read_events(folder) -> tuple[pd.DataFrame, dict]:
 
 def delivery_metrics(clean: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
     """T6. One row per clean shipment: shipment_id, delivered_at, transit_hours, on_time."""
-    raise NotImplementedError
+    delivered = events[events.type == 'delivered']
+    created  = {}
+    first = {}
+    metrics = []
+    for index, row in clean.iterrows():
+        created[row['shipment_id']] = row['created_at']
+    
+    for index, row in delivered.iterrows():
+        id = row['shipment_id']
+        ts = row['ts']
+        if id not in created:
+            continue
+        if ts < created[id]:
+            continue
+        if(id not in first or ts < first[id]):
+            first[id] = ts
+    
+    for index,row in clean.iterrows():
+        shipment_id = row['shipment_id']
+        delivered_at = first.get(shipment_id)
+        if (row['status'] == 'cancelled'): delivered_at = None
+    
+        transit_hours = None
+        on_time = None
+        if delivered_at is not None:
+            transit_hours = round((delivered_at - row['created_at']).total_seconds() / 3600, 2)
+            if row['promised_date'] is not None:
+                on_time = delivered_at.date() <= row['promised_date']
+
+        metrics.append({
+            "shipment_id" : shipment_id,
+            "delivered_at" : delivered_at,
+            "transit_hours" : transit_hours,
+            "on_time" : on_time
+        })
+    metrics_df = pd.DataFrame(metrics, dtype=object, columns=["shipment_id","delivered_at","transit_hours","on_time"])\
+                .sort_values("shipment_id")\
+                .reset_index(drop=True)
+    return metrics_df
